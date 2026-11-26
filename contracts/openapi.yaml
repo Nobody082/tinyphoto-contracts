@@ -110,6 +110,16 @@ paths:
         '200': {description: Verified user, content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '503': {$ref: '#/components/responses/Unavailable'}
+    patch:
+      operationId: updateCurrentUserProfile
+      tags: [Auth]
+      summary: Update the current account display name and date of birth
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateOwnProfileRequest'}}}}
+      responses:
+        '200': {description: Updated user profile, content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/rooms:
     post:
       operationId: createRoom
@@ -964,6 +974,13 @@ components:
         date_of_birth: {type: [string, 'null'], maxLength: 32}
         password: {type: string, minLength: 8, maxLength: 72, writeOnly: true}
         confirm_password: {type: string, minLength: 8, maxLength: 72, writeOnly: true}
+    UpdateOwnProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [display_name, date_of_birth]
+      properties:
+        display_name: {type: string, minLength: 1, maxLength: 60}
+        date_of_birth: {type: [string, 'null'], format: date}
     PasswordCredentials:
       type: object
       additionalProperties: false
