@@ -219,13 +219,28 @@ paths:
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/Invalid'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/rooms/{room_id}/frame:
+    parameters: [{$ref: '#/components/parameters/RoomId'}]
+    patch:
+      operationId: updateRoomFrame
+      tags: [Rooms]
+      summary: Host selects an active photobooth frame matching the room layout in LOBBY
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateRoomFrameRequest'}}}}
+      responses:
+        '200': {description: Snapshot with updated frame_id and room_version, content: {application/json: {schema: {$ref: '#/components/schemas/RoomSnapshot'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/rooms/{room_id}/rounds:
     parameters: [{$ref: '#/components/parameters/RoomId'}]
     post:
       operationId: startRound
       tags: [Rooms]
-      summary: Host freezes 2–6 ready participants and schedules four absolute shutters
-      description: Requires at least 300 seconds remaining before room expiry; otherwise 409 STATE_CONFLICT.
+      summary: Host freezes full ready participants matching room capacity and schedules one synchronized shutter
+      description: Requires len(members) == capacity, all ready, and at least 300 seconds remaining before room expiry; otherwise 409 STATE_CONFLICT.
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StartRoundRequest'}}}}
       responses:
@@ -234,6 +249,23 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/rooms/{room_id}/rounds/{round_id}/memories:
+    parameters: [{$ref: '#/components/parameters/RoomId'}, {$ref: '#/components/parameters/RoundId'}]
+    post:
+      operationId: saveRoundMemory
+      tags: [Rooms]
+      summary: Participant manually saves a completed room round photobooth into their 7-day archive while room is open
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      responses:
+        '201': {description: Saved memory reference (idempotent per user and round), content: {application/json: {schema: {$ref: '#/components/schemas/Memory'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
         '422': {$ref: '#/components/responses/Invalid'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -492,13 +524,46 @@ paths:
     get:
       operationId: listActiveFrames
       tags: [Frames]
-      summary: List active decorative stamp and photobooth frames available to users
+      security: []
+      summary: List active decorative stamp and photobooth frames available to users and guests
       parameters:
         - {name: category, in: query, schema: {$ref: '#/components/schemas/FrameCategory'}}
+        - {name: province_code, in: query, schema: {type: string, maxLength: 64}}
+        - {name: event_code, in: query, schema: {type: string, maxLength: 64}}
       responses:
         '200': {description: Active frame list, content: {application/json: {schema: {$ref: '#/components/schemas/FrameList'}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/frames/recommend:
+    post:
+      operationId: recommendFrames
+      tags: [Frames]
+      security: []
+      summary: Recommend default frames by holiday calendar (priority 1), Vietnam province GPS (priority 2), and default seed fallback (priority 3)
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RecommendFramesRequest'}}}}
+      responses:
+        '200': {description: Recommended default frames across layouts, content: {application/json: {schema: {$ref: '#/components/schemas/RecommendFramesResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/frames/{frame_id}/presigned-overlay:
+    parameters: [{$ref: '#/components/parameters/FrameId'}]
+    post:
+      operationId: createFrameOverlayGrant
+      tags: [Frames]
+      security: []
+      summary: Issue short-lived R2 GET grant for a committed PNG frame overlay under frames/
+      responses:
+        '200': {description: RAM-only R2 overlay GET grant, content: {application/json: {schema: {$ref: '#/components/schemas/FrameOverlayDownloadGrant'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/admin/overview:
     get:
@@ -545,6 +610,18 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/frames/presigned-upload:
+    post:
+      operationId: adminPresignFrameOverlay
+      tags: [Admin]
+      summary: Issue short-lived R2 direct PUT grant for PNG frame overlay at frames/{uuid}.png
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AdminFrameOverlayPresignRequest'}}}}
+      responses:
+        '200': {description: Signed R2 PUT grant for PNG overlay, content: {application/json: {schema: {$ref: '#/components/schemas/AdminFrameOverlayUploadGrant'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/admin/frames:
     get:
       operationId: adminListFrames
@@ -552,6 +629,9 @@ paths:
       summary: List all stamp and photobooth frames including inactive frames
       parameters:
         - {name: category, in: query, schema: {$ref: '#/components/schemas/FrameCategory'}}
+        - {name: province_code, in: query, schema: {type: string, maxLength: 64}}
+        - {name: event_code, in: query, schema: {type: string, maxLength: 64}}
+        - {name: has_overlay, in: query, schema: {type: boolean}}
       responses:
         '200': {description: All frames, content: {application/json: {schema: {$ref: '#/components/schemas/FrameList'}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
@@ -561,7 +641,7 @@ paths:
     post:
       operationId: adminCreateFrame
       tags: [Admin]
-      summary: Create a new stamp or photobooth frame preset
+      summary: Create a new stamp or photobooth frame preset with optional R2 PNG overlay and calendar/location metadata
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateFrameRequest'}}}}
       responses:
         '201': {description: Created frame, content: {application/json: {schema: {$ref: '#/components/schemas/Frame'}}}}
@@ -575,24 +655,117 @@ paths:
     patch:
       operationId: adminUpdateFrame
       tags: [Admin]
-      summary: Update an existing stamp or photobooth frame
+      summary: Update an existing stamp or photobooth frame and its metadata
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateFrameRequest'}}}}
       responses:
         '200': {description: Updated frame, content: {application/json: {schema: {$ref: '#/components/schemas/Frame'}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/Invalid'}
         '503': {$ref: '#/components/responses/Unavailable'}
     delete:
       operationId: adminDeleteFrame
       tags: [Admin]
-      summary: Delete a stamp or photobooth frame
+      summary: Delete a stamp or photobooth frame and clean unreferenced R2 overlay
       responses:
         '204': {description: Frame deleted}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/calendar-settings:
+    get:
+      operationId: adminGetCalendarSettings
+      tags: [Admin]
+      summary: Inspect global calendar recommendation mode, built-in solar/lunar holidays, and 63 Vietnam provinces
+      responses:
+        '200': {description: Global calendar settings and reference catalogs, content: {application/json: {schema: {$ref: '#/components/schemas/AdminCalendarSettings'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    patch:
+      operationId: adminUpdateCalendarSettings
+      tags: [Admin]
+      summary: Toggle global calendar recommendation mode and reminder window
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AdminUpdateCalendarSettingsRequest'}}}}
+      responses:
+        '200': {description: Updated global calendar settings, content: {application/json: {schema: {$ref: '#/components/schemas/AdminCalendarSettings'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/calendar-events:
+    get:
+      operationId: adminListCalendarEvents
+      tags: [Admin]
+      summary: List custom calendar events managed by administrators
+      responses:
+        '200': {description: Custom calendar events, content: {application/json: {schema: {$ref: '#/components/schemas/AdminCalendarEventList'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: adminCreateCalendarEvent
+      tags: [Admin]
+      summary: Create a custom solar or lunar calendar event
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AdminCreateCalendarEventRequest'}}}}
+      responses:
+        '201': {description: Created custom calendar event, content: {application/json: {schema: {$ref: '#/components/schemas/AdminCalendarEvent'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/calendar-events/{event_id}:
+    parameters:
+      - {name: event_id, in: path, required: true, schema: {type: string, format: uuid}}
+    patch:
+      operationId: adminUpdateCalendarEvent
+      tags: [Admin]
+      summary: Update an existing custom solar or lunar calendar event
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AdminUpdateCalendarEventRequest'}}}}
+      responses:
+        '200': {description: Updated custom calendar event, content: {application/json: {schema: {$ref: '#/components/schemas/AdminCalendarEvent'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      operationId: adminDeleteCalendarEvent
+      tags: [Admin]
+      summary: Delete a custom calendar event
+      responses:
+        '204': {description: Custom calendar event deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/reminders:
+    get:
+      operationId: adminListReminders
+      tags: [Admin]
+      summary: List pre-holiday admin reminders (3 to 7 days before major holidays and custom events)
+      responses:
+        '200': {description: Upcoming holiday reminders and preparation status, content: {application/json: {schema: {$ref: '#/components/schemas/AdminReminderList'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/reminders/ack:
+    post:
+      operationId: adminAckReminder
+      tags: [Admin]
+      summary: Record web banner dismissal or Android push notification delivery for a holiday occurrence
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AdminReminderAckRequest'}}}}
+      responses:
+        '200': {description: Reminder delivery recorded, content: {application/json: {schema: {$ref: '#/components/schemas/AdminReminderAckResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/admin/users:
     get:
@@ -906,7 +1079,7 @@ components:
     RoundId: {name: round_id, in: path, required: true, schema: {type: string, format: uuid}}
     MediaId: {name: media_id, in: path, required: true, schema: {type: string, format: uuid}}
     ConversationId: {name: conversation_id, in: path, required: true, schema: {type: string, format: uuid}}
-    ShotIndex: {name: shot_index, in: path, required: true, schema: {type: integer, minimum: 0, maximum: 3}}
+    ShotIndex: {name: shot_index, in: path, required: true, schema: {type: integer, minimum: 0, maximum: 0}}
     UserId: {name: user_id, in: path, required: true, schema: {type: string, format: uuid}}
     FrameId: {name: frame_id, in: path, required: true, schema: {type: string, format: uuid}}
     MemoryId: {name: memory_id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -1021,6 +1194,13 @@ components:
       properties:
         expected_version: {type: integer, minimum: 1}
         slot_index: {type: integer, minimum: 0, maximum: 5}
+    UpdateRoomFrameRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, frame_id]
+      properties:
+        expected_version: {type: integer, minimum: 1}
+        frame_id: {type: [string, 'null'], format: uuid}
     ReadyRequest:
       type: object
       additionalProperties: false
@@ -1044,7 +1224,7 @@ components:
       required: [user_id, shot_index, media_id, captured_at]
       properties:
         user_id: {type: string, format: uuid}
-        shot_index: {type: integer, minimum: 0, maximum: 3}
+        shot_index: {type: integer, minimum: 0, maximum: 0}
         media_id: {type: string, format: uuid}
         captured_at: {type: string, format: date-time, description: Informational client exposure time; not trusted for admission}
     Round:
@@ -1055,11 +1235,11 @@ components:
         id: {type: string, format: uuid}
         state: {$ref: '#/components/schemas/RoundState'}
         participant_ids: {type: array, minItems: 2, maxItems: 6, uniqueItems: true, items: {type: string, format: uuid}}
-        shutter_times: {type: array, minItems: 4, maxItems: 4, items: {type: string, format: date-time}, description: Index 0..3; strictly ascending four-second intervals}
-        materialized_shots: {type: array, maxItems: 4, uniqueItems: true, items: {type: integer, minimum: 0, maximum: 3}}
+        shutter_times: {type: array, minItems: 1, maxItems: 1, items: {type: string, format: date-time}, description: Single synchronized shutter deadline}
+        materialized_shots: {type: array, maxItems: 1, uniqueItems: true, items: {type: integer, minimum: 0, maximum: 0}}
         upload_deadline: {type: string, format: date-time}
         composition_deadline: {type: string, format: date-time}
-        slots: {type: array, maxItems: 24, items: {$ref: '#/components/schemas/Slot'}}
+        slots: {type: array, maxItems: 6, items: {$ref: '#/components/schemas/Slot'}}
         final_media_id: {type: [string, 'null'], format: uuid}
     RoomSnapshot:
       type: object
@@ -1079,6 +1259,7 @@ components:
         server_time: {type: string, format: date-time}
         members: {type: array, minItems: 1, maxItems: 6, items: {$ref: '#/components/schemas/Member'}}
         round: {oneOf: [{$ref: '#/components/schemas/Round'}, {type: 'null'}], description: Current or most recent round; terminal snapshot remains recoverable}
+        completed_rounds: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/Round'}, description: Completed rounds temporarily available in-room until room closes}
     UploadRequest:
       type: object
       additionalProperties: false
@@ -1091,9 +1272,9 @@ components:
         height: {type: integer, minimum: 1, maximum: 6000}
         room_id: {type: string, format: uuid}
         round_id: {type: string, format: uuid}
-        shot_index: {type: integer, minimum: 0, maximum: 3}
+        shot_index: {type: integer, minimum: 0, maximum: 0}
         captured_at: {type: string, format: date-time}
-        source_media_ids: {type: array, minItems: 8, maxItems: 24, uniqueItems: true, items: {type: string, format: uuid}}
+        source_media_ids: {type: array, minItems: 2, maxItems: 6, uniqueItems: true, items: {type: string, format: uuid}}
       allOf:
         - if: {properties: {purpose: {const: SLOT}}}
           then:
@@ -1353,6 +1534,69 @@ components:
     FrameLayout:
       type: string
       enum: [STAMP_1X1, STRIP_2X1, STRIP_3X1, GRID_2X2, STRIP_4X1, GRID_3X2]
+    CutoutRect:
+      type: object
+      additionalProperties: false
+      required: [x, y, w, h]
+      properties:
+        x: {type: integer, minimum: 0, maximum: 6000}
+        y: {type: integer, minimum: 0, maximum: 6000}
+        w: {type: integer, minimum: 1, maximum: 6000}
+        h: {type: integer, minimum: 1, maximum: 6000}
+    FrameCalendarType:
+      type: string
+      enum: [solar, lunar, custom]
+    FrameCalendarConfig:
+      type: object
+      additionalProperties: false
+      required: [type, event_code, custom_event_id, start_month, start_day, end_month, end_day, is_leap_month]
+      properties:
+        type: {$ref: '#/components/schemas/FrameCalendarType'}
+        event_code: {type: [string, 'null'], maxLength: 64}
+        custom_event_id: {type: [string, 'null'], format: uuid}
+        start_month: {type: [integer, 'null'], minimum: 1, maximum: 12}
+        start_day: {type: [integer, 'null'], minimum: 1, maximum: 31}
+        end_month: {type: [integer, 'null'], minimum: 1, maximum: 12}
+        end_day: {type: [integer, 'null'], minimum: 1, maximum: 31}
+        is_leap_month: {type: boolean}
+    FrameCalendarConfigInput:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: {$ref: '#/components/schemas/FrameCalendarType'}
+        event_code: {type: [string, 'null'], maxLength: 64}
+        custom_event_id: {type: [string, 'null'], format: uuid}
+        start_month: {type: [integer, 'null'], minimum: 1, maximum: 12}
+        start_day: {type: [integer, 'null'], minimum: 1, maximum: 31}
+        end_month: {type: [integer, 'null'], minimum: 1, maximum: 12}
+        end_day: {type: [integer, 'null'], minimum: 1, maximum: 31}
+        is_leap_month: {type: boolean, default: false}
+    FrameMetadata:
+      type: object
+      additionalProperties: false
+      required: [frame_type, overlay_key, overlay_width, overlay_height, overlay_size_bytes, cutout_rects, location, calendar_config]
+      properties:
+        frame_type: {type: string, enum: [stamp, photobooth]}
+        overlay_key: {type: [string, 'null'], pattern: '^frames/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$'}
+        overlay_width: {type: [integer, 'null'], minimum: 100, maximum: 6000}
+        overlay_height: {type: [integer, 'null'], minimum: 100, maximum: 6000}
+        overlay_size_bytes: {type: [integer, 'null'], minimum: 1, maximum: 8000000}
+        cutout_rects: {type: array, maxItems: 6, items: {$ref: '#/components/schemas/CutoutRect'}}
+        location: {type: [string, 'null'], maxLength: 64}
+        calendar_config: {oneOf: [{$ref: '#/components/schemas/FrameCalendarConfig'}, {type: 'null'}]}
+    FrameMetadataInput:
+      type: object
+      additionalProperties: false
+      properties:
+        frame_type: {type: [string, 'null'], enum: [stamp, photobooth, null]}
+        overlay_key: {type: [string, 'null'], pattern: '^frames/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$'}
+        overlay_width: {type: [integer, 'null'], minimum: 100, maximum: 6000}
+        overlay_height: {type: [integer, 'null'], minimum: 100, maximum: 6000}
+        overlay_size_bytes: {type: [integer, 'null'], minimum: 1, maximum: 8000000}
+        cutout_rects: {type: [array, 'null'], maxItems: 6, items: {$ref: '#/components/schemas/CutoutRect'}}
+        location: {type: [string, 'null'], maxLength: 64}
+        calendar_config: {oneOf: [{$ref: '#/components/schemas/FrameCalendarConfigInput'}, {type: 'null'}]}
     Frame:
       type: object
       additionalProperties: false
@@ -1371,6 +1615,7 @@ components:
         perforated: {type: boolean}
         active: {type: boolean}
         sort_order: {type: integer, minimum: 0, maximum: 10000}
+        metadata: {$ref: '#/components/schemas/FrameMetadata'}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
     FrameList:
@@ -1396,6 +1641,7 @@ components:
         perforated: {type: boolean, default: true}
         active: {type: boolean, default: true}
         sort_order: {type: integer, minimum: 0, maximum: 10000, default: 100}
+        metadata: {oneOf: [{$ref: '#/components/schemas/FrameMetadataInput'}, {type: 'null'}]}
     UpdateFrameRequest:
       type: object
       additionalProperties: false
@@ -1412,6 +1658,237 @@ components:
         perforated: {type: [boolean, 'null']}
         active: {type: [boolean, 'null']}
         sort_order: {type: [integer, 'null'], minimum: 0, maximum: 10000}
+        metadata: {oneOf: [{$ref: '#/components/schemas/FrameMetadataInput'}, {type: 'null'}]}
+    RecommendFramesRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        lat: {type: [number, 'null'], minimum: -90, maximum: 90}
+        lng: {type: [number, 'null'], minimum: -180, maximum: 180}
+        category: {oneOf: [{$ref: '#/components/schemas/FrameCategory'}, {type: 'null'}]}
+        layout: {oneOf: [{$ref: '#/components/schemas/FrameLayout'}, {type: 'null'}]}
+    MatchedHolidaySummary:
+      type: object
+      additionalProperties: false
+      required: [event_key, code, name, calendar_type, start_date, end_date]
+      properties:
+        event_key: {type: string, minLength: 1, maxLength: 80}
+        code: {type: string, minLength: 1, maxLength: 64}
+        name: {type: string, minLength: 1, maxLength: 100}
+        calendar_type: {type: string, enum: [solar, lunar, custom]}
+        start_date: {type: string, format: date}
+        end_date: {type: string, format: date}
+    ProvinceSummary:
+      type: object
+      additionalProperties: false
+      required: [code, name, region]
+      properties:
+        code: {type: string, minLength: 2, maxLength: 64}
+        name: {type: string, minLength: 1, maxLength: 80}
+        region: {type: string, enum: [NORTH, CENTRAL, SOUTH]}
+    FrameMatchReason:
+      type: string
+      enum: [CALENDAR, LOCATION, DEFAULT]
+    LayoutFrameRecommendation:
+      type: object
+      additionalProperties: false
+      required: [layout, frame, match_reason]
+      properties:
+        layout: {$ref: '#/components/schemas/FrameLayout'}
+        frame: {$ref: '#/components/schemas/Frame'}
+        match_reason: {$ref: '#/components/schemas/FrameMatchReason'}
+    RecommendFramesResponse:
+      type: object
+      additionalProperties: false
+      required: [recommended_frame, match_reason, calendar_mode_enabled, matched_event, matched_province, recommendations_by_layout, evaluated_date_vn]
+      properties:
+        recommended_frame: {$ref: '#/components/schemas/Frame'}
+        match_reason: {$ref: '#/components/schemas/FrameMatchReason'}
+        calendar_mode_enabled: {type: boolean}
+        matched_event: {oneOf: [{$ref: '#/components/schemas/MatchedHolidaySummary'}, {type: 'null'}]}
+        matched_province: {oneOf: [{$ref: '#/components/schemas/ProvinceSummary'}, {type: 'null'}]}
+        recommendations_by_layout: {type: array, minItems: 1, maxItems: 6, items: {$ref: '#/components/schemas/LayoutFrameRecommendation'}}
+        evaluated_date_vn: {type: string, format: date}
+    FrameOverlayDownloadGrant:
+      type: object
+      additionalProperties: false
+      required: [frame_id, overlay_key, method, url, expires_at]
+      properties:
+        frame_id: {type: string, format: uuid}
+        overlay_key: {type: string, pattern: '^frames/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$'}
+        method: {const: GET}
+        url: {type: string, format: uri}
+        expires_at: {type: string, format: date-time}
+    AdminFrameOverlayPresignRequest:
+      type: object
+      additionalProperties: false
+      required: [layout, byte_size, width, height]
+      properties:
+        layout: {$ref: '#/components/schemas/FrameLayout'}
+        byte_size: {type: integer, minimum: 1, maximum: 8000000}
+        width: {type: integer, minimum: 100, maximum: 6000}
+        height: {type: integer, minimum: 100, maximum: 6000}
+    AdminFrameOverlayUploadGrant:
+      type: object
+      additionalProperties: false
+      required: [overlay_key, method, url, headers, required_content_length, expires_at]
+      properties:
+        overlay_key: {type: string, pattern: '^frames/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$'}
+        method: {const: PUT}
+        url: {type: string, format: uri}
+        headers:
+          type: object
+          additionalProperties: false
+          required: [Content-Type, Cache-Control, If-None-Match]
+          properties:
+            Content-Type: {const: image/png}
+            Cache-Control: {const: 'no-store, max-age=0'}
+            If-None-Match: {const: '*'}
+        required_content_length: {type: integer, minimum: 1, maximum: 8000000}
+        expires_at: {type: string, format: date-time}
+    BuiltInHolidayInfo:
+      type: object
+      additionalProperties: false
+      required: [code, name, calendar_type, date_rule_label, next_start_date, next_end_date, days_until]
+      properties:
+        code: {type: string, minLength: 1, maxLength: 64}
+        name: {type: string, minLength: 1, maxLength: 100}
+        calendar_type: {type: string, enum: [solar, lunar]}
+        date_rule_label: {type: string, minLength: 1, maxLength: 120}
+        next_start_date: {type: string, format: date}
+        next_end_date: {type: string, format: date}
+        days_until: {type: integer, minimum: -30, maximum: 400}
+    AdminCalendarSettings:
+      type: object
+      additionalProperties: false
+      required: [calendar_mode_enabled, reminder_days_before_min, reminder_days_before_max, today_solar, today_lunar_label, built_in_holidays, provinces, updated_at]
+      properties:
+        calendar_mode_enabled: {type: boolean}
+        reminder_days_before_min: {type: integer, minimum: 1, maximum: 30}
+        reminder_days_before_max: {type: integer, minimum: 1, maximum: 30}
+        today_solar: {type: string, format: date}
+        today_lunar_label: {type: string, minLength: 1, maxLength: 80}
+        built_in_holidays: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/BuiltInHolidayInfo'}}
+        provinces: {type: array, maxItems: 70, items: {$ref: '#/components/schemas/ProvinceSummary'}}
+        updated_at: {type: [string, 'null'], format: date-time}
+    AdminUpdateCalendarSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [calendar_mode_enabled]
+      properties:
+        calendar_mode_enabled: {type: boolean}
+        reminder_days_before_min: {type: [integer, 'null'], minimum: 1, maximum: 14}
+        reminder_days_before_max: {type: [integer, 'null'], minimum: 1, maximum: 30}
+    AdminCalendarEvent:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, calendar_type, start_month, start_day, end_month, end_day, recurring_year, is_leap_month, reminder_enabled, active, note, next_start_date, next_end_date, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string, pattern: '^[a-z0-9_]{2,64}$'}
+        name: {type: string, minLength: 1, maxLength: 100}
+        calendar_type: {type: string, enum: [solar, lunar]}
+        start_month: {type: integer, minimum: 1, maximum: 12}
+        start_day: {type: integer, minimum: 1, maximum: 31}
+        end_month: {type: integer, minimum: 1, maximum: 12}
+        end_day: {type: integer, minimum: 1, maximum: 31}
+        recurring_year: {type: [integer, 'null'], minimum: 2024, maximum: 2100}
+        is_leap_month: {type: boolean}
+        reminder_enabled: {type: boolean}
+        active: {type: boolean}
+        note: {type: string, maxLength: 240}
+        next_start_date: {type: [string, 'null'], format: date}
+        next_end_date: {type: [string, 'null'], format: date}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    AdminCalendarEventList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/AdminCalendarEvent'}}
+    AdminCreateCalendarEventRequest:
+      type: object
+      additionalProperties: false
+      required: [code, name, calendar_type, start_month, start_day, end_month, end_day]
+      properties:
+        code: {type: string, pattern: '^[a-z0-9_]{2,64}$'}
+        name: {type: string, minLength: 1, maxLength: 100}
+        calendar_type: {type: string, enum: [solar, lunar]}
+        start_month: {type: integer, minimum: 1, maximum: 12}
+        start_day: {type: integer, minimum: 1, maximum: 31}
+        end_month: {type: integer, minimum: 1, maximum: 12}
+        end_day: {type: integer, minimum: 1, maximum: 31}
+        recurring_year: {type: [integer, 'null'], minimum: 2024, maximum: 2100}
+        is_leap_month: {type: boolean, default: false}
+        reminder_enabled: {type: boolean, default: true}
+        active: {type: boolean, default: true}
+        note: {type: string, maxLength: 240, default: ''}
+    AdminUpdateCalendarEventRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        code: {type: [string, 'null'], pattern: '^[a-z0-9_]{2,64}$'}
+        name: {type: [string, 'null'], minLength: 1, maxLength: 100}
+        calendar_type: {type: [string, 'null'], enum: [solar, lunar, null]}
+        start_month: {type: [integer, 'null'], minimum: 1, maximum: 12}
+        start_day: {type: [integer, 'null'], minimum: 1, maximum: 31}
+        end_month: {type: [integer, 'null'], minimum: 1, maximum: 12}
+        end_day: {type: [integer, 'null'], minimum: 1, maximum: 31}
+        recurring_year: {type: [integer, 'null'], minimum: 2024, maximum: 2100}
+        clear_recurring_year: {type: boolean}
+        is_leap_month: {type: [boolean, 'null']}
+        reminder_enabled: {type: [boolean, 'null']}
+        active: {type: [boolean, 'null']}
+        note: {type: [string, 'null'], maxLength: 240}
+    AdminHolidayReminder:
+      type: object
+      additionalProperties: false
+      required: [event_key, code, name, source, calendar_type, occurrence_date, end_date, days_until, in_primary_window, calendar_mode_enabled, matching_stamp_count, matching_photobooth_count, needs_attention, attention_reasons, dismissed, push_delivered, message]
+      properties:
+        event_key: {type: string, minLength: 1, maxLength: 80}
+        code: {type: string, minLength: 1, maxLength: 64}
+        name: {type: string, minLength: 1, maxLength: 100}
+        source: {type: string, enum: [BUILT_IN, CUSTOM]}
+        calendar_type: {type: string, enum: [solar, lunar]}
+        occurrence_date: {type: string, format: date}
+        end_date: {type: string, format: date}
+        days_until: {type: integer, minimum: 0, maximum: 30}
+        in_primary_window: {type: boolean}
+        calendar_mode_enabled: {type: boolean}
+        matching_stamp_count: {type: integer, minimum: 0}
+        matching_photobooth_count: {type: integer, minimum: 0}
+        needs_attention: {type: boolean}
+        attention_reasons: {type: array, items: {type: string, enum: [CALENDAR_MODE_OFF, MISSING_STAMP_FRAME, MISSING_PHOTOBOOTH_FRAME, UPCOMING_HOLIDAY]}}
+        dismissed: {type: boolean}
+        push_delivered: {type: boolean}
+        message: {type: string, minLength: 1, maxLength: 400}
+    AdminReminderList:
+      type: object
+      additionalProperties: false
+      required: [calendar_mode_enabled, evaluated_date_vn, unread_count, items]
+      properties:
+        calendar_mode_enabled: {type: boolean}
+        evaluated_date_vn: {type: string, format: date}
+        unread_count: {type: integer, minimum: 0}
+        items: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/AdminHolidayReminder'}}
+    AdminReminderAckRequest:
+      type: object
+      additionalProperties: false
+      required: [event_key, occurrence_date, channel]
+      properties:
+        event_key: {type: string, minLength: 1, maxLength: 80}
+        occurrence_date: {type: string, format: date}
+        channel: {type: string, enum: [WEB_DISMISS, ANDROID_PUSH]}
+    AdminReminderAckResponse:
+      type: object
+      additionalProperties: false
+      required: [acknowledged, event_key, occurrence_date, channel]
+      properties:
+        acknowledged: {type: boolean}
+        event_key: {type: string, minLength: 1, maxLength: 80}
+        occurrence_date: {type: string, format: date}
+        channel: {type: string, enum: [WEB_DISMISS, ANDROID_PUSH]}
     AdminOverview:
       type: object
       additionalProperties: false
